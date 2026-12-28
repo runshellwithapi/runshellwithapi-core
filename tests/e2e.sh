@@ -13,7 +13,8 @@ if [[ -e /etc/runshellwithapi ]]; then
     exit 1
 fi
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# The folder to install from: this checkout, or an unpacked release.
+root=${E2E_PACKAGE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 template=/etc/systemd/system/runshellwithapi-job@.service
 url=http://127.0.0.1:18080
 failures=0

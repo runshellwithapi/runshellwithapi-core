@@ -8,7 +8,9 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-binary=$here/../target/release/runshellwithapi
+# Next to packaging/ in a release archive, otherwise the local build.
+binary=$here/../runshellwithapi
+[[ -x $binary ]] || binary=$here/../target/release/runshellwithapi
 if [[ ! -x $binary ]]; then
     echo "Build first, as your normal user: cargo build --release" >&2
     exit 1

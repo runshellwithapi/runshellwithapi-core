@@ -11,7 +11,18 @@ curl → API 서버 (runshellwithapi 유저) → systemd → 스크립트 (runsh
 
 ## 설치
 
-Linux, systemd 255 이상, polkit, Rust가 필요합니다.
+Linux, systemd 255 이상, polkit이 필요합니다.
+
+```bash
+curl -fLO https://github.com/runshellwithapi/runshellwithapi-core/releases/latest/download/runshellwithapi-x86_64-linux.tar.gz
+tar -xzf runshellwithapi-x86_64-linux.tar.gz
+cd runshellwithapi-x86_64-linux
+sudo bash packaging/install.sh
+```
+
+ARM 서버에서는 `x86_64` 대신 `aarch64`를 쓰세요. 받은 파일은 [릴리스 페이지](https://github.com/runshellwithapi/runshellwithapi-core/releases)의 `SHA256SUMS`와 비교해 확인할 수 있습니다.
+
+직접 빌드하려면 Rust도 필요합니다. 저장소를 받은 폴더에서 실행하세요.
 
 ```bash
 cargo build --release

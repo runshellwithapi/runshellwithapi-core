@@ -2,6 +2,9 @@
 # Runs tests/e2e.sh in a throwaway container with its own systemd and polkit.
 # Nothing is installed on the host.
 #   cargo build --release && sudo bash tests/e2e-docker.sh
+# To test a release archive instead of the local build:
+#   sudo bash tests/e2e-docker.sh dist/runshellwithapi-x86_64-linux.tar.gz
+# Archives also run on other releases, e.g. with E2E_IMAGE=debian:13.
 set -euo pipefail
 
 # Same release as the build machine by default, so that glibc matches.
@@ -9,7 +12,9 @@ image=${E2E_IMAGE:-ubuntu:26.04}
 name=rswa-e2e-$$
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-if [[ ! -x $root/target/release/runshellwithapi ]]; then
+archive=${1:+$(realpath "$1")}
+
+if [[ -z $archive && ! -x $root/target/release/runshellwithapi ]]; then
     echo "Build first, as your normal user: cargo build --release" >&2
     exit 1
 fi
@@ -54,7 +59,13 @@ if [[ $state != running && $state != degraded ]]; then
     exit 1
 fi
 
-if ! docker exec -e RSWA_E2E=1 "$name" bash /src/tests/e2e.sh; then
+package=/src
+if [[ -n $archive ]]; then
+    echo "Testing $(basename "$archive")"
+    package=/opt/package
+    docker exec -i "$name" sh -c "mkdir $package && tar -xzf - -C $package --strip-components=1" <"$archive"
+fi
+if ! docker exec -e RSWA_E2E=1 -e E2E_PACKAGE=$package "$name" bash /src/tests/e2e.sh; then
     echo "--- container log" >&2
     docker exec "$name" journalctl --no-pager -n 80 >&2 || true
     exit 1

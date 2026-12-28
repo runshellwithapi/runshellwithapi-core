@@ -11,7 +11,18 @@ curl → API server (user runshellwithapi) → systemd → script (user runshell
 
 ## Install
 
-You need Linux, systemd 255 or newer, polkit and Rust.
+You need Linux, systemd 255 or newer and polkit.
+
+```bash
+curl -fLO https://github.com/runshellwithapi/runshellwithapi-core/releases/latest/download/runshellwithapi-x86_64-linux.tar.gz
+tar -xzf runshellwithapi-x86_64-linux.tar.gz
+cd runshellwithapi-x86_64-linux
+sudo bash packaging/install.sh
+```
+
+On an ARM server, use `aarch64` instead of `x86_64`. To check the download, compare it with `SHA256SUMS` on the [releases page](https://github.com/runshellwithapi/runshellwithapi-core/releases).
+
+To build it yourself, you also need Rust. Run this in a checkout of the repository:
 
 ```bash
 cargo build --release
