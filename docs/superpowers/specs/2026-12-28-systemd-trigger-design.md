@@ -107,7 +107,7 @@ API 서버 유닛에는 `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`
 
 ## 요구 환경
 
-Linux, systemd 255 이상, JavaScript 규칙을 지원하는 polkit. systemd 동작은 259의 유저 세션에서 실험했고 255/257은 소스만 확인했다. **polkit 규칙은 root가 필요해 아직 실행해 보지 못했으며, e2e 테스트가 이를 검증한다.**
+Linux, systemd 255 이상, JavaScript 규칙을 지원하는 polkit. 2026-12-29에 Ubuntu 26.04 컨테이너(systemd 259)에서 `tests/e2e-docker.sh`로 설치, 작업 실행, polkit 권한 경계를 검증했다. 255와 257은 소스만 확인했고, `uninstall.sh`는 아직 실행해 보지 않았다.
 
 ## 구현자에게 맡기는 것
 
