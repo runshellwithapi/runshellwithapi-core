@@ -73,6 +73,8 @@ curl → runshellwithapi.service → systemd → runshellwithapi-job@haproxy.ser
 - 실행 중 판단: `systemctl show`의 `ActiveState`가 `inactive`/`failed`가 아니거나, 대기 중인 `Job`이 있으면 실행 중.
 - 중복 방지: API 서버가 작업별 잠금 안에서 확인 후 시작한다. 그 틈에 다른 경로로 시작돼도 systemd가 한 번으로 합친다 (실험으로 확인).
 - 결과: systemd는 **성공한** 작업의 결과를 종료 직후 잊는다 (실험으로 확인). 그래서 작업 유닛의 `ExecStopPost`가 결과 파일에 `<SERVICE_RESULT> <EXIT_CODE> <EXIT_STATUS> <유닉스 초>` 한 줄을 기록한다.
+- 결과를 기록하지 못하면(디스크 가득 참 등) 이전 결과가 남는다. systemd가 마지막 실행을 실패로 기억하는데 결과 파일에 실패 기록이 없으면 500 `status_failed`를 반환한다.
+- POST는 대기, 확인, 시작을 합쳐 10초 안에 응답한다.
 - 시간 제한 300초. 초과하면 systemd가 하위 프로세스까지 종료하고 `timeout`이 된다.
 - API 서버가 재시작돼도 작업은 계속 실행되고 상태도 유지된다.
 - `StartLimitIntervalSec=0`: 기본값이면 짧은 시간에 여러 번 호출할 때 시작이 조용히 거부되고 이전 결과가 남는다.
@@ -93,6 +95,7 @@ API 서버 유닛에는 `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`
 
 ### 남는 위험
 
+- polkit은 스크립트가 실제로 있는지, 어떤 job mode로 시작하는지는 구분하지 못한다. 뚫린 API 서버는 없는 이름을 계속 시작해 결과 파일과 메모리를 쌓거나, job mode로 대기 중인 다른 systemd 작업(종료 포함)을 방해할 수 있다. 임의 명령 실행은 아니지만 서비스 방해는 가능하다.
 - API 서버가 뚫리면 `jobs/` 폴더의 작업을 반복 실행할 수 있다. `JOBS`에 없는 스크립트도 포함되므로 폴더에는 호출을 허용할 스크립트만 둔다.
 - 작업이 Git 저장소의 스크립트를 root로 실행하면, 그 저장소에 push할 수 있는 사람은 사실상 서버 root다. 기본 실행 유저를 일반 유저로 두고, root는 작업별 drop-in으로만 지정한다.
 

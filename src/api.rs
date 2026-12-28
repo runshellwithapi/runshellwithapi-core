@@ -16,7 +16,7 @@ use tracing::{error, info, warn};
 
 use crate::config::Config;
 use crate::result::{self, RunStatus};
-use crate::systemd::Systemd;
+use crate::systemd::{JobState, Systemd};
 
 struct AppState {
     token: String,
@@ -85,17 +85,33 @@ async fn start_job(
     Path(job): Path<String>,
 ) -> Result<Response, ApiError> {
     let lock = state.jobs.get(&job).ok_or(ApiError::UnknownJob)?;
+    // One deadline for waiting and starting together, so that callers do not
+    // queue up behind each other's timeouts when systemctl hangs.
+    tokio::time::timeout(state.systemd.timeout, start_if_idle(&state, &job, lock))
+        .await
+        .unwrap_or_else(|_| {
+            error!(job, "timed out starting job");
+            Err(ApiError::StartFailed)
+        })
+}
+
+async fn start_if_idle(
+    state: &AppState,
+    job: &str,
+    lock: &Mutex<()>,
+) -> Result<Response, ApiError> {
     let _guard = lock.lock().await;
 
-    let busy = state
+    let current = state
         .systemd
-        .is_running(&job)
+        .state(job)
         .await
-        .map_err(|e| status_failed(&job, e))?;
+        .map_err(|e| status_failed(job, e))?;
+    let busy = current == JobState::Running;
     if busy {
         info!(job, "busy");
     } else {
-        state.systemd.start(&job).await.map_err(|e| {
+        state.systemd.start(job).await.map_err(|e| {
             error!(job, error = %e, "could not start job");
             ApiError::StartFailed
         })?;
@@ -123,11 +139,12 @@ async fn job_status(
     if !state.jobs.contains_key(&job) {
         return Err(ApiError::UnknownJob);
     }
-    let is_running = state
+    let current = state
         .systemd
-        .is_running(&job)
+        .state(&job)
         .await
         .map_err(|e| status_failed(&job, e))?;
+    let is_running = current == JobState::Running;
 
     // Read the result only after seeing the job stopped: it is written just
     // before that, so reading first could return the run before this one.
@@ -136,6 +153,14 @@ async fn job_status(
     } else {
         result::read(&state.results_dir, &job).map_err(|e| status_failed(&job, e))?
     };
+    let recorded_failure = last_run
+        .as_ref()
+        .is_some_and(|run| run.status != RunStatus::Success);
+    if current == JobState::Failed && !recorded_failure {
+        // ExecStopPost could not record the latest run, e.g. on a full disk.
+        let e = io::Error::other("the latest run failed but its result was not recorded");
+        return Err(status_failed(&job, e));
+    }
     let status = match &last_run {
         _ if is_running => "running",
         None => "never_run",

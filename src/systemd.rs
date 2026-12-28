@@ -4,6 +4,15 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum JobState {
+    Running,
+    /// systemd remembers that the latest run failed.
+    Failed,
+    /// Never ran, or the latest run succeeded: systemd does not keep which.
+    Stopped,
+}
+
 /// Talks to systemd through `systemctl`. What it may do is enforced by polkit,
 /// not here.
 pub struct Systemd {
@@ -12,7 +21,7 @@ pub struct Systemd {
 }
 
 impl Systemd {
-    pub async fn is_running(&self, job: &str) -> io::Result<bool> {
+    pub async fn state(&self, job: &str) -> io::Result<JobState> {
         let unit = unit_name(job);
         let output = self
             .run(&["show", "--property=LoadState,ActiveState,Job", &unit])
@@ -30,7 +39,12 @@ impl Systemd {
             .ok_or_else(|| io::Error::other(format!("no ActiveState reported for {unit}")))?;
         // A queued job counts: the unit is still inactive just after a start request.
         let queued = !matches!(property("Job"), None | Some("" | "0"));
-        Ok(queued || !matches!(state, "inactive" | "failed"))
+        Ok(match state {
+            _ if queued => JobState::Running,
+            "inactive" => JobState::Stopped,
+            "failed" => JobState::Failed,
+            _ => JobState::Running,
+        })
     }
 
     /// Returns once systemd has accepted the request, not when the script ends.
@@ -86,20 +100,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn running_states() {
+    async fn job_states() {
         for (state, job, expected) in [
-            ("activating", "12", true),
-            ("deactivating", "", true),
-            ("active", "", true),
-            ("inactive", "", false),
-            ("failed", "", false),
-            ("inactive", "12", true),
-            ("failed", "12", true),
+            ("activating", "12", JobState::Running),
+            ("deactivating", "", JobState::Running),
+            ("active", "", JobState::Running),
+            ("inactive", "", JobState::Stopped),
+            ("failed", "", JobState::Failed),
+            ("inactive", "12", JobState::Running),
+            ("failed", "12", JobState::Running),
         ] {
             let (_dir, systemd) = fake(&format!(
                 "echo LoadState=loaded; echo ActiveState={state}; echo Job={job}"
             ));
-            let actual = systemd.is_running("haproxy").await.unwrap();
+            let actual = systemd.state("haproxy").await.unwrap();
             assert_eq!(actual, expected, "{state} job={job:?}");
         }
     }
@@ -108,13 +122,13 @@ mod tests {
     async fn missing_unit_is_error() {
         let (_dir, systemd) =
             fake("echo LoadState=not-found; echo ActiveState=inactive; echo Job=");
-        assert!(systemd.is_running("haproxy").await.is_err());
+        assert!(systemd.state("haproxy").await.is_err());
     }
 
     #[tokio::test]
     async fn unparseable_output_is_error() {
         let (_dir, systemd) = fake("exit 0");
-        assert!(systemd.is_running("haproxy").await.is_err());
+        assert!(systemd.state("haproxy").await.is_err());
     }
 
     #[tokio::test]

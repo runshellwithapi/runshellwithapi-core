@@ -35,6 +35,10 @@ impl Server {
     }
 
     fn with_systemctl(body: &str) -> Self {
+        Self::with_timeout(body, Duration::from_secs(5))
+    }
+
+    fn with_timeout(body: &str, timeout: Duration) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let systemctl = dir.path().join("systemctl");
         fs::write(dir.path().join("body"), body).unwrap();
@@ -52,10 +56,7 @@ impl Server {
             _ => None,
         })
         .unwrap_or_else(|e| panic!("{e}"));
-        let systemd = Systemd {
-            systemctl,
-            timeout: Duration::from_secs(5),
-        };
+        let systemd = Systemd { systemctl, timeout };
         let app = api::router(config, systemd, dir.path().join("results"));
         Self { dir, app }
     }
@@ -247,4 +248,51 @@ async fn status_problems_are_500() {
     let missing = Server::with_systemctl("echo LoadState=not-found; echo ActiveState=inactive");
     assert_eq!(missing.authed("GET", "/jobs/haproxy").await, expected);
     assert_eq!(missing.authed("POST", "/jobs/haproxy").await, expected);
+}
+
+/// If the result could not be written (disk full), the file still describes an
+/// older run. systemd remembering a failure is what gives that away.
+#[tokio::test]
+async fn stale_result_after_failed_run_is_500() {
+    let server = Server::with_systemctl(
+        "echo LoadState=loaded; echo ActiveState=failed; echo Result=exit-code; echo Job=",
+    );
+    let expected = (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        json!({"error": "status_failed"}),
+    );
+    assert_eq!(server.authed("GET", "/jobs/haproxy").await, expected);
+    server.record("success exited 0 1798468665\n");
+    assert_eq!(server.authed("GET", "/jobs/haproxy").await, expected);
+
+    server.record("exit-code exited 7 1798468665\n");
+    let (status, body) = server.authed("GET", "/jobs/haproxy").await;
+    assert_eq!(
+        (status, &body["status"]),
+        (StatusCode::OK, &json!("failed"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hung_systemctl_does_not_queue_up_callers() {
+    let server = std::sync::Arc::new(Server::with_timeout(
+        "exec sleep 60",
+        Duration::from_millis(400),
+    ));
+    let begun = std::time::Instant::now();
+    let calls: Vec<_> = (0..5)
+        .map(|_| {
+            let server = server.clone();
+            tokio::spawn(async move { server.authed("POST", "/jobs/haproxy").await.0 })
+        })
+        .collect();
+    for call in calls {
+        assert_eq!(call.await.unwrap(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    // One after another they would need 2 s.
+    assert!(
+        begun.elapsed() < Duration::from_millis(1200),
+        "{:?}",
+        begun.elapsed()
+    );
 }

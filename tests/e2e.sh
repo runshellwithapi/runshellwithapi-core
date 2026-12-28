@@ -17,6 +17,14 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 template=/etc/systemd/system/runshellwithapi-job@.service
 url=http://127.0.0.1:18080
 failures=0
+rm -f /run/rswa-pwned /run/rswa-control
+
+version=$(systemctl --version | awk 'NR==1 {print $2}')
+echo "systemd $version"
+if ((version < 257)); then
+    echo "NOTE: before 257 the transient unit checks pass even without the" \
+        "polkit.message condition. Also run this on 257 or newer."
+fi
 
 check() { # check <description> <expected> <actual>
     if [[ $2 == "$3" ]]; then
@@ -27,12 +35,15 @@ check() { # check <description> <expected> <actual>
     fi
 }
 refused() { # refused <description> <command...>: the API user must not be able to
-    local description=$1
+    local description=$1 output
     shift
-    if runuser -u runshellwithapi -- "$@" &>/dev/null; then
+    if output=$(LC_ALL=C runuser -u runshellwithapi -- "$@" 2>&1); then
         check "$description" refused allowed
-    else
+    elif grep -qiE 'permission denied|access denied|authentication' <<<"$output"; then
         check "$description" refused refused
+    else
+        # Failing for another reason proves nothing about permissions.
+        check "$description" refused "other error: $output"
     fi
 }
 api() { # api <method> <job>: prints "<http code> <body>"
@@ -77,6 +88,11 @@ for _ in {1..50}; do curl -sf $url/healthz >/dev/null && break; sleep 0.1; done
 check "job survives gateway restart" running "$(field status "$(api GET slow)")"
 
 echo "== what a compromised gateway must not be able to do"
+# The one thing it may do. Without this, the refusals could come from a setup
+# in which nothing works for this user.
+runuser -u runshellwithapi -- systemctl --no-ask-password start --no-block \
+    runshellwithapi-job@ok.service
+check "control: may start a job" 0 $?
 refused "read a job script" cat $jobs/ok.sh
 refused "read .env" cat /etc/runshellwithapi/.env
 refused "write a result" touch /var/lib/runshellwithapi/results/ok

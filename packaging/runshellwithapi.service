@@ -2,12 +2,15 @@
 Description=RunShellWithAPI gateway
 Wants=network-online.target
 After=network-online.target
+# Keep retrying: BIND may be a VPN address that appears long after boot.
+StartLimitIntervalSec=0
 
 [Service]
 User=runshellwithapi
 EnvironmentFile=/etc/runshellwithapi/.env
 ExecStart=/usr/local/bin/runshellwithapi
 Restart=on-failure
+RestartSec=5
 
 NoNewPrivileges=true
 CapabilityBoundingSet=
