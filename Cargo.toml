@@ -1,0 +1,8 @@
+[package]
+name = "runshellwithapi"
+version = "0.1.0"
+edition = "2024"
+description = "Least-privilege HTTP gateway that asks systemd to run predefined shell jobs"
+publish = false
+
+[dependencies]
