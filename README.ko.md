@@ -69,6 +69,20 @@ TimeoutStartSec=600
 | `TOKEN` | 32자 이상. 설치할 때 자동으로 생성됩니다 |
 | `JOBS` | 호출을 허용할 작업 이름. 쉼표로 구분 |
 
+### 토큰
+
+확인하려면:
+
+```bash
+sudo grep ^TOKEN= /etc/runshellwithapi/.env
+```
+
+유출됐다면 바꾸세요. 새 토큰을 만들고 API 서버를 재시작하므로 이전 토큰은 바로 쓸 수 없게 됩니다. 실행 중인 작업은 계속됩니다. 이 토큰을 쓰는 곳도 모두 새 값으로 바꿔야 합니다.
+
+```bash
+sudo bash packaging/rotate-token.sh
+```
+
 ## API
 
 ```bash
@@ -105,3 +119,7 @@ cargo build --release && sudo bash tests/e2e-docker.sh
 ```
 
 도커 대신 지워도 되는 VM에서 `sudo RSWA_E2E=1 bash tests/e2e.sh`를 직접 실행해도 됩니다.
+
+## 라이선스
+
+[Apache License 2.0](LICENSE)

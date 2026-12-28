@@ -87,6 +87,16 @@ systemctl restart runshellwithapi
 for _ in {1..50}; do curl -sf $url/healthz >/dev/null && break; sleep 0.1; done
 check "job survives gateway restart" running "$(field status "$(api GET slow)")"
 
+old_token=$token
+bash "$root/packaging/rotate-token.sh" >/dev/null
+check "rotate-token succeeds" 0 $?
+for _ in {1..50}; do curl -sf $url/healthz >/dev/null && break; sleep 0.1; done
+check "old token is rejected" 401 "$(api GET ok | cut -d' ' -f1)"
+token=$(sed -n 's/^TOKEN=//p' /etc/runshellwithapi/.env)
+check "token has changed" changed "$([[ $token != "$old_token" ]] && echo changed || echo same)"
+check "new token works" 200 "$(api GET ok | cut -d' ' -f1)"
+check ".env stays private" "600 root" "$(stat -c '%a %U' /etc/runshellwithapi/.env)"
+
 echo "== what a compromised gateway must not be able to do"
 # The one thing it may do. Without this, the refusals could come from a setup
 # in which nothing works for this user.

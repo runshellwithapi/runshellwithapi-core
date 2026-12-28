@@ -69,6 +69,20 @@ TimeoutStartSec=600
 | `TOKEN` | At least 32 characters. Generated during installation |
 | `JOBS` | Names of the jobs the API may start, separated by commas |
 
+### The token
+
+Read it with:
+
+```bash
+sudo grep ^TOKEN= /etc/runshellwithapi/.env
+```
+
+If it leaks, replace it. This generates a new token and restarts the API server, so the old token stops working at once. Running jobs continue. Remember to update every client that uses it.
+
+```bash
+sudo bash packaging/rotate-token.sh
+```
+
 ## API
 
 ```bash
@@ -105,3 +119,7 @@ cargo build --release && sudo bash tests/e2e-docker.sh
 ```
 
 You can also run `sudo RSWA_E2E=1 bash tests/e2e.sh` directly in a VM you can throw away.
+
+## License
+
+[Apache License 2.0](LICENSE)
