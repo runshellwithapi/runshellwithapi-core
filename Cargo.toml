@@ -6,3 +6,7 @@ description = "Least-privilege HTTP gateway that asks systemd to run predefined 
 publish = false
 
 [dependencies]
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "net", "process", "time", "sync"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -1,0 +1,143 @@
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tokio::process::Command;
+
+/// Talks to systemd through `systemctl`. What it may do is enforced by polkit,
+/// not here.
+pub struct Systemd {
+    pub systemctl: PathBuf,
+    pub timeout: Duration,
+}
+
+impl Systemd {
+    pub async fn is_running(&self, job: &str) -> io::Result<bool> {
+        let unit = unit_name(job);
+        let output = self
+            .run(&["show", "--property=LoadState,ActiveState,Job", &unit])
+            .await?;
+        let property = |name: &str| {
+            output
+                .lines()
+                .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+        };
+
+        if property("LoadState") != Some("loaded") {
+            return Err(io::Error::other(format!("{unit} is not loaded")));
+        }
+        let state = property("ActiveState")
+            .ok_or_else(|| io::Error::other(format!("no ActiveState reported for {unit}")))?;
+        // A queued job counts: the unit is still inactive just after a start request.
+        let queued = !matches!(property("Job"), None | Some("" | "0"));
+        Ok(queued || !matches!(state, "inactive" | "failed"))
+    }
+
+    /// Returns once systemd has accepted the request, not when the script ends.
+    pub async fn start(&self, job: &str) -> io::Result<()> {
+        self.run(&["start", "--no-block", "--no-ask-password", &unit_name(job)])
+            .await
+            .map(drop)
+    }
+
+    async fn run(&self, args: &[&str]) -> io::Result<String> {
+        let output = Command::new(&self.systemctl)
+            .args(args)
+            .kill_on_drop(true)
+            .output();
+        let output = tokio::time::timeout(self.timeout, output)
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "systemctl timed out"))??;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "systemctl {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
+fn unit_name(job: &str) -> String {
+    format!("runshellwithapi-job@{job}.service")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
+    use tempfile::TempDir;
+
+    fn fake(body: &str) -> (TempDir, Systemd) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("systemctl");
+        std::fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let systemd = Systemd {
+            systemctl: path,
+            timeout: Duration::from_secs(5),
+        };
+        (dir, systemd)
+    }
+
+    #[tokio::test]
+    async fn running_states() {
+        for (state, job, expected) in [
+            ("activating", "12", true),
+            ("deactivating", "", true),
+            ("active", "", true),
+            ("inactive", "", false),
+            ("failed", "", false),
+            ("inactive", "12", true),
+            ("failed", "12", true),
+        ] {
+            let (_dir, systemd) = fake(&format!(
+                "echo LoadState=loaded; echo ActiveState={state}; echo Job={job}"
+            ));
+            let actual = systemd.is_running("haproxy").await.unwrap();
+            assert_eq!(actual, expected, "{state} job={job:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_unit_is_error() {
+        let (_dir, systemd) =
+            fake("echo LoadState=not-found; echo ActiveState=inactive; echo Job=");
+        assert!(systemd.is_running("haproxy").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unparseable_output_is_error() {
+        let (_dir, systemd) = fake("exit 0");
+        assert!(systemd.is_running("haproxy").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn start_passes_exact_arguments() {
+        let (dir, systemd) = fake(r#"echo "$*" > "$(dirname "$0")/args""#);
+        systemd.start("haproxy").await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("args")).unwrap(),
+            "start --no-block --no-ask-password runshellwithapi-job@haproxy.service\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn start_failure_carries_stderr() {
+        let (_dir, systemd) = fake("echo denied >&2; exit 1");
+        let error = systemd.start("haproxy").await.unwrap_err();
+        assert!(error.to_string().contains("denied"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn hung_systemctl_times_out() {
+        let (_dir, mut systemd) = fake("exec sleep 60");
+        systemd.timeout = Duration::from_millis(100);
+        let begun = Instant::now();
+        let error = systemd.start("haproxy").await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(begun.elapsed() < Duration::from_secs(2));
+    }
+}
