@@ -44,7 +44,7 @@ for arch in "${archs[@]}"; do
     install -m 0644 packaging/{install,uninstall,rotate-token}.sh packaging/env.example \
         packaging/40-runshellwithapi.rules packaging/*.service "dist/$name/packaging/"
     # Neutral owner and commit time: no local user name, same input same file.
-    tar -C dist --sort=name --owner=0 --group=0 --numeric-owner \
+    tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mode=go-w \
         --mtime="@$(git log -1 --format=%ct)" -cf - "$name" | gzip -n >"dist/$name.tar.gz"
     rm -r "dist/${name:?}"
 done
