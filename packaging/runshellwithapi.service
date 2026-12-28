@@ -1,0 +1,28 @@
+[Unit]
+Description=RunShellWithAPI gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=runshellwithapi
+EnvironmentFile=/etc/runshellwithapi/.env
+ExecStart=/usr/local/bin/runshellwithapi
+Restart=on-failure
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

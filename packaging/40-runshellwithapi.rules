@@ -1,0 +1,11 @@
+polkit.addRule(function (action, subject) {
+    if (subject.user !== "runshellwithapi") return polkit.Result.NOT_HANDLED;
+    // systemd 257+ reports StartTransientUnit with the same unit and verb.
+    // Only the message tells it apart, and a transient unit can run anything as root.
+    var allowed =
+        action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("verb") === "start" &&
+        /^runshellwithapi-job@[a-z0-9][a-z0-9-]{0,63}\.service$/.test(action.lookup("unit") || "") &&
+        action.lookup("polkit.message") === "Authentication is required to start '$(unit)'.";
+    return allowed ? polkit.Result.YES : polkit.Result.NO;
+});

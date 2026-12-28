@@ -1,0 +1,10 @@
+[Unit]
+Description=RunShellWithAPI job %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=runshellwithapi-job
+ExecStart=/bin/bash /etc/runshellwithapi/jobs/%i.sh
+ExecStopPost=+/bin/sh -c 'printf "%%s %%s %%s %%s\\n" "$SERVICE_RESULT" "$EXIT_CODE" "$EXIT_STATUS" "$(date +%%s)" > /var/lib/runshellwithapi/results/%i.tmp && mv /var/lib/runshellwithapi/results/%i.tmp /var/lib/runshellwithapi/results/%i'
+TimeoutStartSec=300
