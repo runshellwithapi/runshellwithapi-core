@@ -66,15 +66,18 @@ fn unit_name(job: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
     use tempfile::TempDir;
 
     fn fake(body: &str) -> (TempDir, Systemd) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("systemctl");
-        std::fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.path().join("body"), body).unwrap();
+        std::os::unix::fs::symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/systemctl"),
+            &path,
+        )
+        .unwrap();
         let systemd = Systemd {
             systemctl: path,
             timeout: Duration::from_secs(5),
@@ -116,7 +119,7 @@ mod tests {
 
     #[tokio::test]
     async fn start_passes_exact_arguments() {
-        let (dir, systemd) = fake(r#"echo "$*" > "$(dirname "$0")/args""#);
+        let (dir, systemd) = fake(r#"echo "$*" > args"#);
         systemd.start("haproxy").await.unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.path().join("args")).unwrap(),

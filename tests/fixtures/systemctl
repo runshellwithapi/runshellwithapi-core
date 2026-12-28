@@ -1,0 +1,6 @@
+#!/bin/bash
+# Stand-in for systemctl. Tests symlink it into a temporary directory and write
+# the behaviour to `body` beside the link. Writing an executable from a
+# multi-threaded test instead fails at random with ETXTBSY, because a
+# concurrent fork can still hold the file open for writing.
+cd "$(dirname "$0")" && . ./body
