@@ -96,8 +96,10 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/jobs/haproxy
 cargo test
 ```
 
-권한 경계는 실제 systemd와 polkit이 있어야 확인됩니다. 유저와 polkit 규칙을 만들기 때문에 **지워도 되는 VM**에서 실행하세요.
+권한 경계는 실제 systemd와 polkit이 있어야 확인됩니다. 일회용 도커 컨테이너 안에 설치해서 테스트하고, 끝나면 컨테이너를 지웁니다.
 
 ```bash
-cargo build --release && sudo RSWA_E2E=1 bash tests/e2e.sh
+cargo build --release && sudo bash tests/e2e-docker.sh
 ```
+
+도커 대신 지워도 되는 VM에서 `sudo RSWA_E2E=1 bash tests/e2e.sh`를 직접 실행해도 됩니다.
